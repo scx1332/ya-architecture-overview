@@ -1,5 +1,7 @@
 # Golem P2P network explorer
 
+**[Open the interactive explorer](https://scx1332.github.io/ya-architecture-overview/)**
+
 Follow a Yagna activity from a requestor app to a Linux guest, then see how a VPN frame reaches the same workload.
 
 **[Download the interactive HTML](https://raw.githubusercontent.com/scx1332/ya-architecture-overview/main/index.html)** and open the saved file in a browser. GitHub may show the HTML as text. You can also clone this repository and open [index.html](index.html) directly. The SVG, scripts, styles and Inter font are embedded. Only the links to GitHub need internet access.
