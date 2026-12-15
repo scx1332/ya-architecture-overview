@@ -101,6 +101,34 @@ body:has(.focused),body:has(dialog[open]){overflow:hidden}
 .moduleHead p{font-size:13px;margin-top:3px}
 .switches{gap:1px;padding:4px;background:#e9eef6;border-radius:10px}
 .switches button{border-radius:7px;padding:7px 13px;font-size:13px;color:var(--sub)}
+.tcpPair{display:grid;grid-template-columns:1fr 1.2fr 1fr;gap:16px;align-items:stretch}
+.tcpPair+.tcpPair{margin-top:12px}
+.tcpEnd{--tone:#245ab6;--wash:#edf4ff;display:flex;gap:12px;align-items:center;text-align:left;background:var(--wash);padding:12px 16px;border:1px solid transparent;border-radius:10px;color:var(--tone)}
+.tcpEnd.vpn{--tone:#027566;--wash:#e1f8f2}
+.tcpEnd.peer{--tone:#6842ab;--wash:#f3eeff}
+.tcpEnd:hover{border-color:currentColor}
+.tcpEnd span{font-size:13px;font-weight:600}
+.tcpEnd strong{display:block;color:var(--ink);font-size:15px}
+.tcpLink{display:grid;place-items:center;gap:6px;align-content:center;font-size:12px;color:var(--sub);text-align:center}
+.tcpLink strong{font-size:13px;color:var(--ink)}
+.tcpArrow{position:relative;width:100%;height:2px;background:currentColor;color:#8499b4}
+.tcpArrow:before,.tcpArrow:after{content:"";position:absolute;top:-3px;width:6px;height:6px;border:solid currentColor;border-width:2px 2px 0 0}
+.tcpArrow:before{left:0;transform:rotate(-135deg)}.tcpArrow:after{right:0;transform:rotate(45deg)}
+.tcpNote{font-size:13px;color:var(--sub);line-height:1.6;margin:14px 0 18px;gap:12px}
+.packetPanel .sectionlabel{padding:16px 0 10px;border-top:1px solid var(--line)}
+@media(max-width:980px){
+ .tcpEnd{padding:10px;gap:8px}.tcpEnd strong{font-size:14px}.tcpEnd span{font-size:12px}
+ .tcpPair{gap:10px}.tcpNote{display:block}.tcpNote button{margin-top:6px}
+}
+@media(max-width:700px){
+ .tcpPair{grid-template-columns:1fr 26px 1fr;gap:6px}
+ .tcpPair+.tcpPair{margin-top:16px}
+ .tcpLink{display:contents}.tcpLink strong,.tcpLink span{grid-column:1/-1}
+ .tcpLink strong{grid-row:1}.tcpLink span{grid-row:3}
+ .tcpArrow{align-self:center;grid-column:2;grid-row:2}
+ .tcpEnd{grid-row:2;justify-content:center;text-align:center;padding:9px 3px}
+ .tcpEnd .ic{display:none}.tcpEnd strong{font-size:13px}.tcpEnd span{font-size:11px}
+}
 .layers{display:flex;gap:4px}
 .layers button{font-size:14px;font-weight:645;flex:var(--w) 1 0;background:var(--wash);color:var(--tone);min-height:78px;border:1px solid transparent;border-radius:9px;padding:8px 4px;line-height:1.4}
 .layers button span{display:block;font:11px/1.5 var(--mono);letter-spacing:-.3px;margin-top:4px}
@@ -368,14 +396,16 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   </section>
   <section aria-labelledby="packetTitle">
     <div class="row moduleHead">
-      <div><h2 id="packetTitle">Inside a datagram</h2><p>Select a layer to see what the receiving peer unwraps. Widths are illustrative.</p></div>
-      <div class="switches" role="group" aria-label="Datagram contents">
+      <div><h2 id="packetTitle">Where TCP terminates</h2><p>Each row has its own acknowledgments and retransmissions. Select an endpoint or a packet layer to inspect it.</p></div>
+      <div class="switches" role="group" aria-label="TCP connections and datagram contents">
         <button data-wire="vpn" aria-pressed="true">VPN packet</button>
         <button data-wire="rpc" aria-pressed="false">Activity RPC</button>
         <button data-wire="transfer" aria-pressed="false">Results</button>
       </div>
     </div>
     <div class="panel packetPanel">
+      <div id="tcpPath" aria-live="polite"></div>
+      <h3 class="sectionlabel">Peer UDP datagram · outer header to payload</h3>
       <div class="layers" role="group" aria-label="Layers from outer header to payload"></div>
       <div class="layerInfo" aria-live="polite"></div>
     </div>
@@ -455,6 +485,14 @@ const net='core/net/src/hybrid/service.rs', act='core/activity/src/requestor/con
  agent='agent/provider/src/execution/task_runner.rs', sess='client/src/session.rs',
  vm='crates/runtime/src/', adapter=vm+'openvmm_adapter.rs';
 const refs={
+ apiListen:['y','core/serv/src/main.rs',655,688,'HTTP server binding on the host'],
+ apiUrl:['y','core/serv/README.md',15,15,'Default loopback address for the API'],
+ gsbEndpoint:['y','core/serv/src/gsb_endpoint.rs',48,72,'GSB endpoint selection and explicit overrides'],
+ gsbDefault:['b','crates/proto/src/lib.rs',174,191,'Unix sockets for local IPC on Linux'],
+ vpnConnect:['s','crates/stack/src/network.rs',171,197,'Connecting the userspace VPN socket'],
+ vpnBuild:['y','Cargo.lock',11054,11057,'VPN dependency · ya-smoltcp 0.1.0'],
+ peerBuild:['y','Cargo.lock',7587,7590,'Peer dependency · smoltcp 0.10.0'],
+ peerBind:['r','client/src/transport/virtual_layer.rs',88,98,'TCP bindings for Messages and Transfer'],
  pins:['y','Cargo.toml',302,309,'Relay and bus dependencies'],
  lock:['y','Cargo.lock',10705,10826,'Both relay-stack versions in the lockfile'],
  defaults:['y','Cargo.toml',10,28,'Default encryption features'],
@@ -564,49 +602,49 @@ const refs={
 // Display text, engineering detail and evidence for each inspectable component.
 const info={
  app:['Requestor app','Requestor host',
- 'An application or SDK talks to its local Yagna API. An approved market agreement identifies the provider for the activity.',
+ 'The app and Yagna use Linux kernel TCP sockets for the local HTTP API, normally on 127.0.0.1:7465. A TCP acknowledgment here only confirms receipt by the local stack.',
  'The app can submit an ExeScript over HTTP and open a separate WebSocket to a VPN address. For example, a connection to <code>10.0.0.2:8080</code> can reach a service inside a guest. This is an illustrative address.',
- 'create exec api socket','ra vpn'],
+ 'apiListen apiUrl create exec api socket','ra vpn'],
  ry:['Yagna','Requestor host',
  'The requestor daemon exposes local APIs and runs the peer network adapter. Its market service broadcasts offer IDs, retrieves offers and exchanges agreement messages with a provider.',
- 'The activity service sends remote calls. The VPN service produces Ethernet frames. Both use local bus addresses, and ya-net translates remote destinations into relay client sends.',
- 'daemon market proposal approve gsb prefix open','ra vpn rg rn'],
+ 'The host kernel handles API TCP. Yagna moves data between that local socket and a separate userspace stack. The VPN uses ya-smoltcp for workload connections. The relay client uses smoltcp for reliable bus messages.',
+ 'apiListen daemon market proposal approve gsb prefix open stack vpnStack','ra vpn rg rn'],
  ra:['Activity service','Requestor · Yagna',
  'The service checks the agreement and sends a Create RPC to the provider’s activity service. It records the returned activity ID.',
  'Later, POST <code>/activity/{id}/exec</code> targets the specific exe-unit. Result queries and result streams use the separate Transfer channel. Paths here are relative to the activity API.',
  'create exec results services','pa cmd'],
  vpn:['VPN service','Requestor · Yagna',
  'The app creates a virtual network, assigns its own address and maps other virtual IPs to peer NodeIds. Membership updates use reliable control messages at <code>/net/{peer}/vpn/{net}</code>.',
- 'For the TCP WebSocket, Yagna opens a userspace TCP connection and moves bytes between the socket and the app. A virtual Ethernet interface emits frames. The optional raw WebSocket is a separate, disabled-by-default API.',
- 'api member socket tcp tap tx raw','rg bridge'],
+ 'Before upgrading HTTP to WebSocket, Yagna opens a second connection to the guest with ya-smoltcp 0.1.0. The VPN service copies stream bytes between sockets. Its virtual Ethernet interface emits frames with independent TCP sequence numbers and ACKs. The optional raw WebSocket follows a different path.',
+ 'api member socket tcp vpnConnect vpnStack vpnBuild tap tx raw','rg bridge'],
  rg:['Golem Service Bus','Requestor · GSB',
- 'The local bus first looks for a handler in the process. It can reach a different process through the socket-based GSB router.',
+ 'The local bus first looks for a handler in the process. Across processes, the router defaults to a Unix socket on Linux. An explicit TCP URL adds a local kernel TCP connection.',
  'For a remote activity, the service uses <code>/from/{src}/to/{dst}/activity</code>. A VPN frame goes to <code>/udp/net/{peer}/vpn/{net}/raw</code>. The network adapter handles both prefixes locally.',
- 'bus paths create url prefix','rn pg'],
+ 'bus gsbEndpoint gsbDefault paths create url prefix','rn pg'],
  rn:['ya-net','Requestor · Yagna',
  'Yagna’s network adapter resolves the peer address, wraps the body in a GSB CallRequest and selects the transport.',
  'The /net and /from families select Reliable. A /transfer prefix selects the separate Transfer stream. The /udp prefix selects Unreliable. VPN pushes set <code>no_reply</code> and still carry a GSB envelope.',
  'prefix request push route','rc pn'],
  rc:['ya-relay-client','Requestor · Yagna',
  'This embedded Rust library opens a UDP socket, looks up the peer and selects a session. Yagna’s identity service signs challenges and session keys over GSB. A direct session sends to that peer. A relayed session sends via the server.',
- 'Reliable and Transfer use separate virtual TCP channels over the peer session. Unreliable bypasses virtual TCP. Default Yagna features require encryption of forwarded peer payloads.',
- 'open identity sign signed channels resolve defaults encrypt seal','relay pc'],
+ 'smoltcp 0.10.0 runs the virtual IPv6/TCP channels in userspace. The Messages channel uses virtual port 1 and Transfer uses port 2, with separate connections per direction. Raw VPN frames bypass this stack. Default Yagna features require encryption of forwarded peer payloads.',
+ 'stack peerBuild ports peerBind open identity sign signed channels resolve defaults encrypt seal','relay pc'],
  relay:['Relay server','Peer infrastructure',
  'The server accepts registrations, answers NodeId lookups and can ask the other peer to initiate a reverse connection. Either successful direct handshake leaves the server outside the payload path.',
- 'If both direct methods fail, the client can use the destination’s slot on its server session. The server verifies the sender session and address, selects the destination session, writes the sender’s slot and forwards the same flags and payload.',
+ 'If both direct methods fail, the client can use the destination’s slot on its server session. The server verifies the sender session and address, selects the destination session, writes the sender’s slot and forwards the same flags and payload. The relay has no TCP socket for the inner stream.',
  'server register reachable node notify fallback relay','rc pc'],
  pc:['ya-relay-client','Provider · Yagna',
  'The receiving peer handles a Forward datagram, resolves its sender, and opens the encrypted payload under the default build.',
- 'A reliable packet enters the virtual TCP stack. Its channel separates messages from heavier results. An unreliable packet goes directly to the receive queue. The client passes the peer identity and transport to ya-net.',
- 'unseal recv channels ipv6 inbound','pn rc'],
+ 'smoltcp 0.10.0 reassembles ordered IPv6/TCP streams for Messages and Transfer in userspace. Raw VPN pushes skip smoltcp here and go to the receive queue. The client passes the peer identity and transport to ya-net.',
+ 'stack peerBuild ports peerBind unseal recv channels ipv6 inbound','pn rc'],
  pn:['ya-net','Provider · Yagna',
  'The receiving adapter checks the caller identity against the peer and translates an address for this node into the corresponding public service.',
  'For example, the destination of a raw VPN push becomes <code>/public/vpn/{net}/raw</code>. A call gets a response stream, while a push is dispatched without an RPC reply.',
  'deliver call route services','pg bridge'],
  pg:['Golem Service Bus','Provider · GSB',
- 'The provider daemon starts a local GSB router. Its own activity service and a separate exe-unit process can both register handlers.',
+ 'Yagna can dispatch to its activity service in process. To reach the separate exe-unit, its GSB router normally uses a Unix socket on Linux. A configured TCP endpoint uses the host kernel instead.',
  'A Create request reaches <code>/public/activity</code>. An Exec batch goes to <code>/public/exeunit/{id}</code>. A network frame goes to the exe-unit VPN binding under <code>/public/vpn/{net}/raw</code>.',
- 'gsb bus busRaw services bind bindRaw','pa cmd bridge'],
+ 'gsb gsbEndpoint gsbDefault bus busRaw services bind bindRaw','pa cmd bridge'],
  py:['Yagna','Provider host',
  'The provider daemon terminates the peer connection, handles activity creation and routes public service calls over its local bus.',
  'The provider agent polls the daemon for events. Once an exe-unit starts, it binds its own activity and VPN endpoints on that same bus.',
@@ -616,9 +654,9 @@ const info={
  'The local provider agent fetches events through the activity API. After startup, execution requests target the exe-unit for that activity.',
  'accept events poll exec','provider unit'],
  provider:['ya-provider','Provider host',
- 'This provider agent polls its local activity API, dispatches events and uses its execution registry to launch a supervisor for the selected runtime.',
+ 'This provider agent polls its local HTTP API over host kernel TCP, dispatches events and uses its execution registry to launch a supervisor for the selected runtime.',
  'It starts the exe-unit in service-bus mode with the activity ID, agreement file and working directory. Workload traffic bypasses this event loop.',
- 'events poll spawn plugin','pa unit'],
+ 'apiListen events poll spawn plugin','pa unit'],
  unit:['exe-unit','Provider host',
  'The execution supervisor binds an activity-specific command service, starts the runtime and tracks its work. A VPN-enabled deployment also gets a frame bridge.',
  'The supervisor passes a local endpoint with <code>--vpn-endpoint</code>. Its CreateNetwork call supplies network configuration and returns the matching runtime endpoint. Commands and frames then travel on separate links.',
@@ -637,8 +675,8 @@ const info={
  'vmStart endpoint local vnet vsock join','guest bridge'],
  guest:['Linux guest','Virtual machine',
  'Inside the VM, a Rust agent runs as PID 1. It accepts process and network configuration requests over virtio-vsock. Linux delivers application traffic from the virtio-net interface.',
- 'For this runtime snapshot the guest VPN MTU is 1220 bytes and the device advertises 1500. A guest service terminates the inner TCP connection, with the other TCP endpoint in the requestor’s userspace VPN stack.',
- 'overview guest iface mtu tcp','vm vpn']
+ 'For this runtime snapshot the guest VPN MTU is 1220 bytes and the device advertises 1500. The guest Linux kernel owns the workload socket and acknowledges segments back to ya-smoltcp in requestor Yagna. The provider host kernel handles UDP forwarding to the VM without terminating this TCP connection.',
+ 'overview guest iface mtu tcp vpnStack local','vm vpn']
 };
 
 const crateInfo=[
@@ -681,43 +719,43 @@ function trace(flow,via){
     step('rc pc',via?'viaA viaB':'direct','Protect the peer payload','In the default Yagna build, strict negotiation requires peer encryption. The client seals the payload before sending it along the chosen route. Forward routing fields stay readable.','defaults encrypt seal header')
   ];
   if(flow==='activity')return [
-    step('app ra','rest','Choose an approved agreement','The app posts an activity request to local Yagna. The agreement identifies the provider, and the requestor service checks the caller.','create'),
+    step('app ra','rest','Choose an approved agreement','The app posts an activity request to local Yagna over host kernel TCP. The agreement identifies the provider, and the requestor service checks the caller.','apiListen create'),
     step('ra rg rn','ag rg','Address the provider','The activity service sends Create through GSB. The /from/{src}/to/{dst} route selects the calling identity and the provider’s activity endpoint.','create paths prefix'),
-    step('rn rc','rc','Open a reliable channel','ya-net wraps the call in a length-prefixed GSB message. The relay client frames it again on a virtual TCP stream carried over UDP.','codec request framed channels routeTcp'),
+    step('rn rc','rc','Open the Messages channel','Each relay client runs smoltcp in userspace. The requestor sends the framed GSB call over virtual IPv6/TCP to port 1 on the provider. The host kernels carry the peer packets over UDP.','stack peerBind ports codec request framed channels routeTcp'),
     cross(),
-    step('pc pn pg pa','pc pg pa','Create the activity record','Provider Yagna delivers the request to /public/activity. The service checks the approved agreement, stores the activity and enqueues a CreateActivity event.','call accept services'),
+    step('pc pn pg pa','pc pg pa','Create the activity record','Provider smoltcp reassembles the stream. Yagna delivers the request to /public/activity. The service checks the approved agreement, stores the activity and enqueues a CreateActivity event.','recv inbound call accept services'),
     step('pa provider unit','events spawn','Launch the exe-unit','The provider agent polls the local event API and starts the selected exe-unit in service-bus mode. The supervisor binds its per-activity command address.','events poll spawn bind'),
     step('app ra rg rn rc pc pn pg unit cmd','rest ag rg rc '+(via?'viaA viaB':'direct')+' pc pg exec','Send a separate Exec request','With the activity ID, the app submits a batch. This time the remote bus delivers it to /public/exeunit/{id}. The provider event loop sits outside this call.','exec services bind'),
     step('unit cmd','','Prepare the deployment','Deploy supplies the workload package, host entries and any VPN definitions. The exe-unit records these networks so it can configure the runtime at startup.','deploy config runtime'),
     step('unit cmd vm','stdio','Start the runtime','A Start command launches ya-runtime-vm in service mode. The exe-unit and runtime exchange framed API messages through stdin and stdout.','runtime stdio vmStart'),
     step('unit bridge vm guest','stdio vsock','Configure an optional VPN','For a VPN deployment, the exe-unit passes its endpoint and requests CreateNetwork. The runtime configures guest addresses and routes through the agent and returns its socket endpoint.','config bridge join vsock'),
-    step('cmd vm guest','stdio vsock','Run the workload','A Run request reaches the guest agent over virtio-vsock. The agent starts the process. The app can fetch batch results using the separate Transfer channel.','run guest results channels')
+    step('cmd vm guest','stdio vsock','Run the workload','A Run request reaches the guest agent over virtio-vsock. The agent starts the process. Results use a separate smoltcp channel, Transfer on virtual port 2.','run guest results channels ports')
   ];
   if(flow==='vpn')return [
     step('app vpn','setup','Map a VPN address to a peer','The app uses the local network API to create a VPN, assign its address and add a peer. Membership updates use reliable messages. Deploy supplies the guest’s initial network configuration.','api member deploy bridge'),
-    step('app vpn','ws','Open the VPN WebSocket','With the guest running, the app requests a TCP connection through Yagna’s WebSocket API at /net/{net_id}/tcp/{ip}/{port}, relative to the VPN API root.','socket tcp'),
-    step('vpn','ws','Build an Ethernet frame','Yagna’s userspace stack opens the inner TCP connection before upgrading the WebSocket. Once connected, it turns app bytes into TCP/IP segments inside Ethernet frames.','socket tcp tap binary'),
+    step('app vpn','ws','Request a WebSocket upgrade','The app connects to local Yagna over host kernel TCP. It asks for a TCP connection to the guest at /net/{net_id}/tcp/{ip}/{port}, relative to the VPN API root.','apiListen socket tcp'),
+    step('vpn','ws','Open a second TCP connection','Yagna uses ya-smoltcp to connect to the guest before upgrading the WebSocket. It passes app bytes to this userspace socket, which emits TCP/IP packets inside Ethernet frames.','socket tcp vpnStack vpnConnect tap binary'),
     step('vpn rg','vg','Look up the destination peer','The VPN resolves the virtual destination to a NodeId. It pushes the frame as raw bytes to /udp/net/{peer}/vpn/{net}/raw.','member tx url'),
-    step('rg rn rc','rg rc','Send a one-way GSB message','The /udp prefix selects Unreliable. ya-net wraps the frame in a no-reply CallRequest. The relay client skips its virtual TCP layer and seals the payload in the default build.','push request channels seal'),
+    step('rg rn rc','rg rc','Send a one-way GSB message','The /udp prefix selects Unreliable. ya-net wraps the frame in a no-reply CallRequest. The relay client skips its own smoltcp stack. The frame already carries the VPN’s TCP segment.','push request channels seal'),
     cross(),
     step('pc pn pg','pc pg','Deliver to the local bus','The provider client opens the payload. ya-net checks the caller and maps the destination to /public/vpn/{net}/raw on the local GSB.','unseal deliver route'),
     step('pg unit bridge','exec','Hand off to the VPN actor','The exe-unit’s raw handler extracts the network ID and passes the Ethernet bytes to its runtime endpoint. The ya-provider agent is outside this path.','bindRaw frame ingress'),
     step('bridge vm','udp','Cross the provider’s loopback','A separate local UDP datagram carries the Ethernet frame from exe-unit to OpenVMM’s socket backend on the same host.','endpoint local backend'),
-    step('vm guest','vnet','Reach the Linux socket','The virtio-net device supplies the frame to Linux. The guest TCP stack delivers the bytes to the listening workload. Use Return path to follow the response.','vnet iface mtu')
+    step('vm guest','vnet','Reach the Linux socket','The virtio-net device supplies the frame to Linux. The guest kernel TCP stack acknowledges the data to ya-smoltcp and delivers bytes to the workload. Use Return path to follow the response.','vnet iface mtu')
   ];
   if(flow==='return')return [
-    step('guest vm','vnet','Send a guest response','The guest TCP stack emits an Ethernet frame through its VPN interface. The virtio-net backend receives it inside ya-runtime-vm.','iface vnet backend'),
+    step('guest vm','vnet','Send a guest response','The guest kernel sends the workload’s TCP response through its VPN interface. The virtio-net backend receives it inside ya-runtime-vm.','iface vnet backend'),
     step('vm bridge','udp','Return over local UDP','OpenVMM’s network backend sends the frame to the exe-unit’s loopback endpoint. The VPN actor reads this frame from the endpoint stream.','local endpoint frame'),
     step('bridge unit pg','exec','Choose a VPN peer','For a unicast IPv4 frame, the bridge looks up the destination IP. It has a MAC-based fallback and handles ARP separately. It pushes the frame to the matching peer’s raw endpoint.','arp outbound'),
     step('pg pn pc','pg pc','Wrap the return frame','The provider’s ya-net encodes another one-way GSB push and chooses the Unreliable sender. This frame is independent of the original GSB push.','push route channels'),
     cross(true),
-    step('rc rn rg vpn','rc rg vg','Feed the requestor stack','The incoming push reaches the requestor VPN binding. For the TCP WebSocket path, the VPN injects the frame into the stack and polls for socket events.','deliver url rx'),
-    step('vpn app','ws','Return bytes to the app','The virtual TCP socket supplies stream bytes to the WebSocket actor. It sends a binary message to the requestor application.','rx binary')
+    step('rc rn rg vpn','rc rg vg','Feed ya-smoltcp','The incoming push reaches the requestor VPN binding. For the TCP WebSocket path, the VPN injects the frame into the stack and polls for socket events.','deliver url rx'),
+    step('vpn app','ws','Return bytes to the app','ya-smoltcp reassembles the guest response. The WebSocket actor sends those bytes to the app over the separate host kernel TCP connection.','vpnStack rx binary apiListen')
   ];
   return [];
 }
 
-const state={flow:'map',via:false,index:0,playing:false,wire:'vpn',layer:1,lib:0};
+const state={flow:'map',via:false,index:0,playing:false,wire:'vpn',layer:5,lib:0};
 let timer;
 const steps=()=>trace(state.flow,state.via);
 const current=()=>steps()[state.index];
@@ -840,13 +878,15 @@ function draw(){
  const pair=(id,x,a,b)=>{vert(id,x-7,a,b,'ctl');vert(id,x+7,a,b,'data')};
  const reqX=phone?16:mid?10:20, r=reqX, ry=mid?8:phone?8:16;
  area(r,ry,348,516,'REQUESTOR HOST','laptop','blue');
- card('app',r+20,ry+51,308,63,'Requestor app','app','blue','SDK or HTTP client');
+ card('app',r+20,ry+51,308,63,'Requestor app','app','blue','Local API · host kernel TCP');
  yagna('ry',r+18,ry+154,312,344,'blue');
  card('ra',r+32,ry+199,136,48,'Activity','activity');
- card('vpn',r+180,ry+199,136,48,'VPN','vpn','teal');
+ card('vpn',r+180,ry+199,136,48,'VPN','vpn','teal','ya-smoltcp');
  card('rg',r+32,ry+271,284,50,'GSB','bus','blue','Golem Service Bus');
  card('rn',r+32,ry+345,284,50,'ya-net','net','blue','Peer network adapter');
- card('rc',r+32,ry+419,284,62,'ya-relay-client','peer','violet','Session & transport');
+ const vpnFrame=state.flow==='return'||(state.flow==='vpn'&&state.index>0);
+ const clientLabel=vpnFrame?'VPN bypasses relay smoltcp':state.flow==='session'?'Peer sessions · UDP':'smoltcp · RPCs & results';
+ card('rc',r+32,ry+419,284,62,'ya-relay-client','peer','violet',clientLabel);
  vert('rest',r+139,ry+115,ry+196,'ctl');
  const setup=!!step?.links.includes('setup');
  vert(setup?'setup':'ws',r+248,ry+115,ry+196,setup?'ctl':'data');
@@ -868,9 +908,9 @@ function draw(){
  card('pa',p+32,ay,yw-28,48,'Activity service','activity','blue');
  card('pg',p+32,gy,yw-28,50,'GSB','bus','teal','Golem Service Bus');
  card('pn',p+32,ny,yw-28,50,'ya-net','net','teal','Peer network adapter');
- card('pc',p+32,cy,yw-28,62,'ya-relay-client','peer','violet','Session & transport');
+ card('pc',p+32,cy,yw-28,62,'ya-relay-client','peer','violet',clientLabel);
  const providerY=stacked?py+435:py+51;
- card('provider',p+18,providerY,yw,63,'ya-provider','server','teal','Provider agent');
+ card('provider',p+18,providerY,yw,63,'ya-provider','server','teal','Local HTTP · host kernel TCP');
  if(stacked){
    pair('pc',cc,cy+63,ny-3);pair('pg',cc,ny+51,gy-3);
    vert('pa',cc,gy+51,ay-3,'ctl');
@@ -921,7 +961,7 @@ function draw(){
  }
  const vmY=ey+239,guestY=ey+371;
  card('vm',ex,vmY,ew,76,'ya-runtime-vm','chip','teal','Embedded OpenVMM');
- card('guest',ex,guestY,ew,75,'Linux guest','yagna','teal','Guest agent & workload');
+ card('guest',ex,guestY,ew,75,'Linux guest','yagna','teal','Workload · guest kernel TCP');
  vert('stdio',bx,ey+179,vmY-3,'ctl');
  vert('udp',dx,ey+179,vmY-3,'data');
  label(bx,ey+208,'API · stdio','ctl','#effaf7');
@@ -1052,11 +1092,11 @@ function wireLayers(){
     'ya-net packs the frame into a length-prefixed protobuf CallRequest with no_reply set. The Unreliable sender carries this message without using the relay client’s virtual TCP stack.','codec request push channels',1.04],
    ['Ethernet','VPN frame','Virtual Ethernet',
     'The requestor maps a virtual destination to a peer. The receiving exe-unit removes the bus envelope and passes the Ethernet bytes to a loopback socket. OpenVMM provides them to the guest NIC.','tap tx ingress local vnet',1.06],
-   ['IP / TCP','app bytes','The workload connection',
-    'In this example, the inner TCP endpoints are the requestor’s userspace VPN stack and the guest Linux socket. They handle their own ordering and retransmissions. ARP frames can also travel on the VPN.','socket tcp tap arp',1.08]
+   ['IP / TCP','app bytes','VPN TCP · ya-smoltcp to Linux',
+    'If a frame is lost, ya-smoltcp or the guest kernel retransmits the missing TCP data. The exe-unit and virtio-net pass Ethernet frames through to the guest. The VPN can also carry non-TCP frames such as ARP.','socket tcp vpnStack tap arp ingress vnet',1.08]
   ]:[
-   ['IPv6 / TCP',transfer?'Transfer':'Messages','Virtual TCP stream',
-    'The relay client creates a virtual IPv6/TCP channel for '+(transfer?'bulk results. The separate stream keeps them out of the regular message queue.':'ordered service calls. A single GSB message can span several TCP segments.')+' Its virtual destination port is '+(transfer?'2':'1')+'. These ports only exist inside the overlay.','channels ports ipv6 routeTcp',1.1],
+   ['IPv6 / TCP',transfer?'Transfer':'Messages','Relay client TCP · smoltcp to smoltcp',
+    'The relay client creates a virtual IPv6/TCP channel for '+(transfer?'bulk results. The separate stream keeps them out of the regular message queue.':'ordered service calls. A single GSB message can span several TCP segments.')+' Its virtual destination port is '+(transfer?'2':'1')+'. These ports only exist inside the overlay.','stack peerBind channels ports ipv6 routeTcp',1.1],
    ['GSB stream','length prefix','Framed service messages',
     'ya-net prefixes the GSB protobuf with its four-byte length. For Reliable and Transfer, the relay client adds a second four-byte length around that message. The receiver removes the stream framing before decoding the GSB packet.','codec route framed inbound',1.1],
    [transfer?'Results':'Activity RPC',transfer?'batch output':'Create / Exec',transfer?'Activity output':'Control message',
@@ -1065,7 +1105,39 @@ function wireLayers(){
  ];
 }
 const layerColors=[['#edf2f8','#475f7a'],['#efe9ff','#6641b4'],['#f5edff','#8340b9'],['#e8efff','#2b55b9'],['#ddf5f4','#087872'],['#d8f6e8','#14704f']];
+function selectWire(wire){
+  state.wire=wire;
+  state.layer=wire==='vpn'?5:3;
+  drawWire();
+}
+function tcpPath(){
+  const vpn=state.wire==='vpn',results=state.wire==='transfer';
+  const route=state.via?'Two UDP hops via relay':'Direct peer UDP';
+  const endpoint=(id,ic,title,stack,kind='kernel')=>
+    '<button class="tcpEnd '+kind+'" data-related="'+id+'">'+icon(ic,23)+
+    '<span><strong>'+title+'</strong>'+stack+'</span></button>';
+  const pair=(left,title,link,right)=>
+    '<div class="tcpPair">'+left+'<div class="tcpLink"><strong>'+title+
+    '</strong><i class="tcpArrow" aria-hidden="true"></i><span>'+link+'</span></div>'+right+'</div>';
+  const local=pair(endpoint('app','app','Requestor app','Host kernel TCP'),
+    vpn?'Local WebSocket':results?'Local HTTP · results':'Local HTTP · activity',
+    'Loopback · 127.0.0.1:7465',endpoint('ry','yagna','Yagna API','Host kernel TCP'));
+  const remote=vpn
+    ? pair(endpoint('vpn','vpn','Yagna VPN','ya-smoltcp · userspace','vpn'),
+      'VPN TCP · inside Ethernet',route,endpoint('guest','chip','Guest workload','Guest kernel TCP'))
+    : pair(endpoint('rc','peer','Requestor relay client','smoltcp · userspace','peer'),
+      results?'Transfer · virtual TCP port 2':'Messages · virtual TCP port 1',
+      'IPv6/TCP · '+route,endpoint('pc','peer','Provider relay client','smoltcp · userspace','peer'));
+  const note=vpn
+    ? 'Yagna copies bytes between the two connections. A local TCP ACK only confirms receipt on the requestor host. Raw VPN frames bypass both relay clients’ smoltcp stacks.'
+    : 'Yagna translates the HTTP request into GSB messages. Each relay client runs smoltcp, with separate streams for each direction. '+(results?'Bulk results travel separately from activity commands.':'This channel also carries VPN membership updates.');
+  const sources=vpn?'apiListen apiUrl socket tcp vpnStack vpnBuild channels ingress vnet iface'
+    :'apiListen apiUrl stack peerBuild peerBind ports channels '+(results?'results':'create member');
+  return local+remote+'<div class="row tcpNote"><p>'+note+
+    (state.via?' The relay forwards UDP without terminating TCP.':'')+'</p>'+detailLink(sources,'Stack sources')+'</div>';
+}
 function drawWire(){
+  $('#tcpPath').innerHTML=tcpPath();
   pressed('wire',state.wire);
   const items=wireLayers();
   $('.layers').innerHTML=items.map(([name,small,,,,w],i)=>{
@@ -1151,8 +1223,7 @@ function update(scroll=false){
 function selectFlow(flow){
   stop();state.flow=flow;state.index=0;
   if(flow!=='map'&&flow!=='session'){
-    state.wire=flow==='activity'?'rpc':'vpn';
-    state.layer=1;drawWire();
+    selectWire(flow==='activity'?'rpc':'vpn');
   }
   update(flow!=='map');
   if(flow==='map'){
@@ -1178,7 +1249,7 @@ document.addEventListener('click',e=>{
   const d=el.dataset;
   if(d.flow)selectFlow(d.flow);
   if(d.route){stop();state.via=d.route==='relay';update();drawWire()}
-  if(d.wire){state.wire=d.wire;drawWire()}
+  if(d.wire)selectWire(d.wire);
   if(d.lib){state.lib=Number(d.lib);showCrate()}
   if(d.layer){state.layer=Number(d.layer);pressed('layer',d.layer);layerText()}
   if(d.step){

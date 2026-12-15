@@ -11,13 +11,28 @@ Follow a Yagna activity from a requestor app to a Linux guest, then see how a VP
 - Select **Direct** or **Relayed** to compare paths. These controls illustrate possible outcomes of peer resolution.
 - Choose **Connect peers**, **Activity setup**, **VPN packet** or **Return path**. Step through with the arrow keys, select a progress mark or start playback.
 - Select a component for an explanation and links to the implementation. Use **Sources** to browse the pinned files. Escape closes details, exits the expanded view or ends a walkthrough.
-- Compare **VPN packet**, **Activity RPC** and **Results** in the datagram view. Explore the six relay crates and their main dependencies below it.
+- Compare **VPN packet**, **Activity RPC** and **Results** under **Where TCP terminates**. Select either end of a TCP connection or inspect the layers inside a peer UDP datagram. Explore the six relay crates and their main dependencies below it.
+
+## Which stack owns the connection?
+
+The diagram assumes Linux hosts, the default [loopback API](https://github.com/golemfactory/yagna/blob/888d6c71f8f78f71cf91103bc93206f06a7e7ea1/core/serv/README.md#L15-L15) and a workload listening on an ordinary TCP socket inside the Linux guest.
+
+| Traffic | TCP endpoints | What carries it |
+| --- | --- | --- |
+| Local API | App ↔ Yagna, both using host kernel TCP | HTTP or WebSocket over loopback on port 7465 |
+| VPN workload | Requestor Yagna’s [ya-smoltcp](https://github.com/golemfactory/ya-relay/blob/c92a75b0cf062fcc9dbb3ea2a034d913e5fad8e5/crates/stack/Cargo.toml#L1-L21) ↔ guest kernel TCP | Ethernet frames inside one-way GSB pushes over peer UDP |
+| Activity calls and VPN membership | [smoltcp](https://github.com/golemfactory/ya-relay/blob/3035e6e3b369082c6fe6df7bdd83874999d712dc/crates/stack/Cargo.toml#L1-L38) in each relay client | Virtual IPv6/TCP over peer UDP, Messages port 1 |
+| Batch results | smoltcp in each relay client | Separate virtual IPv6/TCP streams over peer UDP, Transfer port 2 |
+
+Yagna [opens the VPN connection](https://github.com/golemfactory/yagna/blob/888d6c71f8f78f71cf91103bc93206f06a7e7ea1/core/vpn/src/network.rs#L418-L460) before it upgrades the local HTTP connection to WebSocket. A local ACK confirms receipt on the requestor host. Only the inner TCP acknowledgments track delivery to the guest kernel. Raw frames bypass the relay clients’ smoltcp stacks, even on a relayed route.
+
+The relay clients [bind both virtual ports](https://github.com/golemfactory/ya-relay/blob/3035e6e3b369082c6fe6df7bdd83874999d712dc/client/src/transport/virtual_layer.rs#L88-L98) and maintain [separate connections per direction](https://github.com/golemfactory/ya-relay/blob/3035e6e3b369082c6fe6df7bdd83874999d712dc/client/src/transport/tcp_registry.rs#L20-L42). These ports exist inside the overlay. A capture on the physical interface sees UDP whether the peers connect directly or use a relay.
 
 ## Reading the paths
 
 **Discovery and routing.** Each Yagna daemon embeds a relay client. It [resolves a relay address](https://github.com/golemfactory/yagna/blob/888d6c71f8f78f71cf91103bc93206f06a7e7ea1/core/net/src/hybrid/service.rs#L306-L333), [registers a UDP session](https://github.com/golemfactory/ya-relay/blob/3035e6e3b369082c6fe6df7bdd83874999d712dc/client/src/session.rs#L1209-L1236) and [looks up peers by NodeId](https://github.com/golemfactory/ya-relay/blob/3035e6e3b369082c6fe6df7bdd83874999d712dc/client/src/session.rs#L817-L851). The [resolver](https://github.com/golemfactory/ya-relay/blob/3035e6e3b369082c6fe6df7bdd83874999d712dc/client/src/session.rs#L1120-L1203) tries a direct connection, a reverse connection when eligible, then relay forwarding. A successful reverse connection still carries payloads directly. For a relayed route, the [server](https://github.com/golemfactory/ya-relay/blob/3035e6e3b369082c6fe6df7bdd83874999d712dc/server/src/server/forward.rs#L93-L155) looks up the destination slot, substitutes the receiving session ID and sender slot, and keeps the payload intact.
 
-**Local service routing.** Each host has a Golem Service Bus (GSB). The [client](https://github.com/golemfactory/ya-service-bus/blob/c8e6b0fbb563d79625c298b2a0077b2e889617a2/src/local_router.rs#L562-L610) can deliver in process or use a router for another process. Yagna’s [ya-net bindings](https://github.com/golemfactory/yagna/blob/888d6c71f8f78f71cf91103bc93206f06a7e7ea1/core/net/src/hybrid/service.rs#L182-L238) bridge remote addresses onto peer transports. Both direct and relayed routes can carry all three [transport types](https://github.com/golemfactory/ya-relay/blob/3035e6e3b369082c6fe6df7bdd83874999d712dc/client/src/transport.rs#L184-L255).
+**Local service routing.** Each host has a Golem Service Bus (GSB). The [client](https://github.com/golemfactory/ya-service-bus/blob/c8e6b0fbb563d79625c298b2a0077b2e889617a2/src/local_router.rs#L562-L610) can deliver in process or use a router for another process. On Linux, the router defaults to a [Unix socket](https://github.com/golemfactory/ya-service-bus/blob/c8e6b0fbb563d79625c298b2a0077b2e889617a2/crates/proto/src/lib.rs#L174-L191). An [explicit GSB URL](https://github.com/golemfactory/yagna/blob/888d6c71f8f78f71cf91103bc93206f06a7e7ea1/core/serv/src/gsb_endpoint.rs#L48-L72) can select TCP instead. Yagna’s [ya-net bindings](https://github.com/golemfactory/yagna/blob/888d6c71f8f78f71cf91103bc93206f06a7e7ea1/core/net/src/hybrid/service.rs#L182-L238) bridge remote addresses onto peer transports. Both direct and relayed routes can carry all three [transport types](https://github.com/golemfactory/ya-relay/blob/3035e6e3b369082c6fe6df7bdd83874999d712dc/client/src/transport.rs#L184-L255).
 
 | Example | GSB service or prefix | Transport inside peer UDP |
 | --- | --- | --- |
@@ -53,4 +68,4 @@ npx playwright-core install chromium
 node tests/smoke.cjs
 ```
 
-The test opens the file offline, walks both routes, checks the source panels, exercises playback and keyboard controls, and checks for overflow at phone, tablet and desktop widths. The embedded Inter font includes its SIL Open Font License in the HTML.
+The test opens the file offline, walks both routes, checks the TCP endpoints and source panels, exercises playback and keyboard controls, and checks for overflow at phone, tablet and desktop widths. The embedded Inter font includes its SIL Open Font License in the HTML.

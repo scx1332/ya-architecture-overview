@@ -31,7 +31,7 @@ async function run(browser) {
     await close();
   }
   await click('[data-id="app"]');
-  await click('[data-related="vpn"]');
+  await click('#drawer [data-related="vpn"]');
   assert.equal(await el('#drawerTitle').innerText(), 'VPN service');
   await close();
 
@@ -47,6 +47,7 @@ async function run(browser) {
   for (const route of ['direct', 'relay']) {
     await click('.intro [data-route="' + route + '"]');
     assert((await el('#map').textContent()).includes(route === 'direct' ? 'Direct UDP' : 'Relayed UDP'));
+    assert.match(await el('#tcpPath').innerText(), route === 'direct' ? /Direct peer UDP/ : /Two UDP hops via relay/);
     for (const flow of ['session', 'activity', 'vpn', 'return']) {
       await click('[data-flow="' + flow + '"]');
       const count = await el('[data-step]').count();
@@ -56,6 +57,10 @@ async function run(browser) {
         assert(await el('#map .active').count() > 0);
         assert.equal(await el('animateMotion').count(), 0);
         assert(await el('.guideText p').innerText());
+        if (flow === 'return' || (flow === 'vpn' && i > 0)) {
+          assert.match(await el('[data-id="rc"]').textContent(), /bypasses relay smoltcp/);
+          assert.match(await el('[data-id="pc"]').textContent(), /bypasses relay smoltcp/);
+        }
         await click('.guideText [data-refs]');
         await close();
         await click('#next');
@@ -67,6 +72,25 @@ async function run(browser) {
 
   for (const wire of ['vpn', 'rpc', 'transfer']) {
     await click('[data-wire="' + wire + '"]');
+    const endpoints = wire === 'vpn' ? ['app', 'ry', 'vpn', 'guest'] : ['app', 'ry', 'rc', 'pc'];
+    assert.deepEqual(await el('.tcpEnd').evaluateAll(nodes => nodes.map(n => n.dataset.related)), endpoints);
+    const stacks = await el('.tcpEnd').allTextContents();
+    assert(stacks[0].includes('Host kernel TCP') && stacks[1].includes('Host kernel TCP'));
+    if (wire === 'vpn') {
+      assert.match(stacks[2], /ya-smoltcp/);
+      assert.match(stacks[3], /Guest kernel TCP/);
+    } else {
+      assert(stacks.slice(2).every(t => t.includes('smoltcp · userspace')));
+      assert.match(await el('#tcpPath').innerText(), wire === 'rpc' ? /TCP port 1/ : /TCP port 2/);
+    }
+    assert.equal(await el('[data-layer][aria-pressed=true]').getAttribute('data-layer'), wire === 'vpn' ? '5' : '3');
+    for (const id of endpoints) {
+      await click('#tcpPath [data-related="' + id + '"]');
+      assert.match(await el('#content').innerText(), /kernel TCP|smoltcp/i);
+      await close();
+    }
+    await click('#tcpPath [data-refs]');
+    await close();
     for (let i = 0; i < 6; i++) {
       await click('[data-layer="' + i + '"]');
       assert(await el('.layerInfo p').innerText());
@@ -106,6 +130,13 @@ async function run(browser) {
     const problems = await page.evaluate(() => {
       const bad = [];
       if (document.documentElement.scrollWidth > innerWidth) bad.push('page overflow');
+      for (const id of ['app','vpn','rc','pc','provider','guest']) {
+        const node = document.querySelector('[data-id="' + id + '"]');
+        const meta = node.querySelector('.meta');
+        if (!/smoltcp|kernel TCP/.test(meta.textContent)) bad.push(id + ' missing stack');
+        if (meta.getBoundingClientRect().right > node.querySelector('.box').getBoundingClientRect().right)
+          bad.push(id + ' stack label overflow');
+      }
       const map = document.querySelector('#map').getBoundingClientRect();
       document.querySelectorAll('#map text').forEach(t => {
         const r = t.getBoundingClientRect();
@@ -115,6 +146,11 @@ async function run(browser) {
       return bad;
     });
     assert.deepEqual(problems, [], 'Layout at ' + width + 'px: ' + problems.join(', '));
+    for (const wire of ['rpc', 'transfer', 'vpn']) {
+      await el('[data-wire="' + wire + '"]').evaluate(button => button.click());
+      assert(await el('#tcpPath').evaluate(root => root.scrollWidth <= root.clientWidth &&
+        [...root.querySelectorAll('button')].every(b => b.scrollWidth <= b.clientWidth)), wire + ' endpoints at ' + width);
+    }
     if (width === 390 || width === 728) {
       await click('[data-flow="return"]');
       await page.waitForTimeout(80);
@@ -125,7 +161,7 @@ async function run(browser) {
     }
   }
   assert.deepEqual(errors, []);
-  console.log(components.length + ' components, ' + urls.length + ' links, ' + total + ' trace steps, 18 layer states, 6 crates, 9 viewport sizes. Offline checks passed.');
+  console.log(components.length + ' components, ' + urls.length + ' links, ' + total + ' trace steps, 3 TCP paths, 18 layer states, 6 crates, 9 viewport sizes. Offline checks passed.');
 }
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
