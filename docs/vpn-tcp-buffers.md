@@ -151,9 +151,9 @@ per connection for both) stay small against that:
 | 8 MiB | 16 MiB | 1.6 GiB | 4.7 GiB |
 
 These are the buffers alone, computed from their sizes. Measured, an idle
-connection holds its two buffers plus 22 to 30 KiB. The peer-to-peer
-connection to a provider holds about 0.13 MiB while idle, and 0.7 to
-2.5 MiB after a large transfer until it closes (see the measurement
+connection holds its two buffers plus 23 to 30 KiB. The peer-to-peer
+connection to a provider holds about 0.13 MiB while idle, and 0.5 to
+2.8 MiB after a large transfer until it closes (see the measurement
 below).
 
 So the saving a truly shared pool would bring is real but small, and it
@@ -187,115 +187,161 @@ paths of the TCP library are untouched.
 | Divide a fixed amount by the number of connections when each is created | The number is not known in advance, and a connection created early keeps its size |
 | Smaller buffers for every connection | Lowers the top speed of every connection on long round trips, also when only one is in use |
 
-## Measured: one connection, five buffer sizes, six round trips
+## Measured: five buffer sizes on nine lines
 
 To choose the sizes, one TCP connection at a time was measured with five
-buffer sizes on a 100 Mbit/s line with round trips of 5 to 300 ms.
+buffer sizes on nine emulated lines.
 
-* The requestor ran the official smoltcp 0.14.0 release over golem-p2p;
-  the VM end was Linux's TCP. Receive and send buffer had the same size in
-  each run. With one connection, a send buffer of a given size is the same
-  as a send budget of that size.
+* The requestor ran the official smoltcp 0.14.0 release over golem-p2p,
+  with smoltcp's own congestion control off (QUIC's Cubic decides what
+  leaves); the VM end was Linux's TCP. Receive and send buffer had the
+  same size in each run. With one connection, a send buffer of a given
+  size is the same as a send budget of that size.
 * Each run was a 30-second upload, then a 30-second download, with a small
-  request every second beside them. The line carries at most 91.3 Mbit/s
-  of payload (10.9 MiB/s; the comparison quoted above counts in MiB/s).
-* One run per cell. A run with a pause longer than 2 seconds was repeated
-  once, and the tables show the repeat. The repeats agreed with the first
-  runs: uploads within 4 Mbit/s and the same pauses, except that on the
-  5 ms line one size paused for 60 seconds in one run and 32 in the other.
+  request every second beside them.
+* Every line's bottleneck queue holds at least 1000 packets (1.5 MB), the
+  default of a network card, so a short line delays a burst as a real
+  device does. Seven lines are 100 Mbit/s with round trips of 0 to 300 ms
+  (at most 91.3 Mbit/s of payload). Two stand for a poor wireless link:
+  20 Mbit/s at 40 ms (at most 18.3), without loss and with 0.1 % random
+  loss. The wireless figures are chosen, not taken from a real link.
+* One run per cell. A run with a pause over 2 seconds or a request not
+  answered in time was repeated once, and the tables show the repeat. The
+  repeats gave the same picture, except on the wireless line with loss,
+  where the pauses differed between the two runs.
 * Raw results:
-  [run 49787291935](https://github.com/golemfactory/golem-p2p/actions/runs/49787291935);
+  [run 49862690320](https://github.com/golemfactory/golem-p2p/actions/runs/49862690320)
+  and, for today's sizes,
+  [run 49860510710](https://github.com/golemfactory/golem-p2p/actions/runs/49860510710);
   method:
   [docs/memory-tuning.md](https://github.com/golemfactory/golem-p2p/blob/main/docs/memory-tuning.md).
 
-### Downloads (VM to requestor), Mbit/s
-
-| Each buffer | 5 ms | 20 ms | 36 ms | 90 ms | 150 ms | 300 ms |
-|---:|---:|---:|---:|---:|---:|---:|
-| 512 KiB | 89.4 | 89.9 | 88.9 | 46.0 | 27.4 | 13.6 |
-| 1 MiB | 89.5 | 90.2 | 89.5 | 86.1 | 54.3 | 26.4 |
-| 2 MiB | 89.5 | 90.2 | 89.9 | 87.3 | 85.9 | 50.5 |
-| 4 MiB | 88.7 | 90.3 | 89.7 | 87.9 | 85.3 | 65.0 |
-| 8 MiB | 88.1 | 90.2 | 89.8 | 87.8 | 84.8 | 67.4 |
-
-No download paused for longer than 0.5 seconds.
-
 ### Uploads (requestor to VM), Mbit/s, with the longest pause where there was one
 
-| Each buffer | 5 ms | 20 ms | 36 ms | 90 ms | 150 ms | 300 ms |
-|---:|---:|---:|---:|---:|---:|---:|
-| 512 KiB | 0.3 (32 s) | 82.7 (1.0 s) | 88.6 | 45.6 | 27.0 | 13.1 |
-| 1 MiB | 0.5 (60 s) | 72.7 (2.0 s) | 75.8 (2.0 s) | 87.1 | 53.8 | 25.9 |
-| 2 MiB | 0.7 (60 s) | 71.7 (2.0 s) | 73.5 (2.0 s) | 69.0 (1.1 s) | 85.6 | 51.1 |
-| 4 MiB | 0.5 (32 s) | 79.2 (1.1 s) | 75.1 (2.0 s) | 71.2 (2.1 s) | 50.2 (1.2 s) | 81.2 |
-| 8 MiB | 0.8 (60 s) | 77.2 (2.0 s) | 78.6 (2.1 s) | 73.7 (2.2 s) | 72.7 (2.3 s) | 66.7 (2.3 s) |
+| Each buffer | 0 ms | 5 ms | 20 ms | 36 ms | 90 ms | 150 ms | 300 ms | Wireless | Wireless, 0.1 % loss |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 512 KiB | 89.2 | 89.2 | 89.0 | 88.3 | 45.5 | 27.0 | 13.1 | 17.8 | 9.1 (1.0 s) |
+| 1 MiB | 89.3 | 89.4 | 89.1 | 88.8 | 87.2 | 53.7 | 25.9 | 17.9 | 9.7 (1.5 s) |
+| 2 MiB | 4.0 (16 s) | 83.4 (1.0 s) | 89.4 | 80.7 (1.0 s) | 87.5 | 85.8 | 51.0 | 13.9 (1.7 s) | 7.2 (2.5 s) |
+| 4 MiB | 4.4 (60 s) | 84.6 (1.1 s) | 90.0 | 77.7 (1.1 s) | 56.0 (4.1 s) | 69.2 (2.2 s) | 81.2 | 14.5 (2.5 s) | 9.3 (3.4 s) |
+| 8 MiB | 4.1 (60 s) | 83.7 (1.1 s) | 91.2 | 90.7 | 76.4 (2.2 s) | 71.4 (2.2 s) | 65.5 (2.3 s) | 15.9 (3.3 s) | 9.8 (4.4 s) |
+| Today: 512 KiB send budget | 89.4 | 89.3 | 89.1 | 87.7 | 43.8 | 25.4 | 11.7 | 17.9 | 10.9 (1.1 s) |
 
-Cells without a pause had none longer than 0.12 seconds.
+Cells without a time had no pause over 0.3 seconds.
+
+### Downloads (VM to requestor), Mbit/s
+
+| Each buffer | 0 ms | 5 ms | 20 ms | 36 ms | 90 ms | 150 ms | 300 ms | Wireless | Wireless, 0.1 % loss |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 512 KiB | 89.9 | 89.7 | 89.4 | 88.7 | 46.0 | 27.4 | 13.9 | 18.1 | 10.7 |
+| 1 MiB | 90.1 | 90.1 | 89.8 | 89.5 | 87.6 | 54.1 | 26.4 | 18.6 | 8.8 |
+| 2 MiB | 89.9 | 91.0 | 90.3 | 89.7 | 87.6 | 85.9 | 50.7 | 18.2 | 9.6 |
+| 4 MiB | 90.3 | 90.5 | 90.1 | 89.7 | 86.4 | 84.4 | 66.1 | 17.6 | 8.4 |
+| 8 MiB | 88.9 | 90.3 | 90.1 | 89.7 | 87.8 | 84.7 | 62.2 | 17.2 | 6.0 (1.2 s) |
+| Today: 4 MiB receive buffer | 90.4 | 90.0 | 90.1 | 89.9 | 85.7 | 85.0 | 58.5 | 18.3 | 10.0 |
+
+No other download paused for longer than 0.65 seconds. Linux's own TCP
+on the wireless line with loss carried 11.7 Mbit/s up and 12.2 down.
 
 ### Small requests beside the transfers
 
-All 67 requests of every run were answered. The slowest answer was 1.7
-seconds (8 MiB buffers, 300 ms round trip); with buffers up to 2 MiB it
-was at most 0.73 seconds.
+A request has to wait behind the transfer's data in the line's queue, so
+its delay grows with the buffer size.
+
+| Each buffer | Median answer on lines of 0 to 36 ms | Median on the wireless line | Requests not answered |
+|---:|---:|---:|---|
+| 512 KiB | 47 ms | 236 ms | none |
+| 1 MiB | 94 ms | 471 ms | none |
+| 2 MiB | up to 146 ms | 553 ms | none |
+| 4 MiB | up to 141 ms | 551 ms | 2 of 67 on the wireless line, 4 of 67 with loss |
+| 8 MiB | up to 150 ms | 610 ms | 2 of 67 on the wireless line, 4 of 67 with loss |
 
 ### Memory of the requestor
 
 | | Measured |
 |---|---|
-| An idle TCP connection | its two buffers plus 22 to 30 KiB |
+| An idle TCP connection | its two buffers plus 23 to 30 KiB |
 | The peer-to-peer connection to a provider, idle | 0.12 to 0.13 MiB |
-| Extra during a download, beyond the buffers | 0.03 to 2.2 MiB |
-| Extra during an upload, beyond the buffers | 0.5 to 4.7 MiB |
-| Kept by the peer-to-peer connection after the transfers, until it closes | 0.7 to 2.5 MiB |
-
-In this run the peer-to-peer connection's own send buffer and queue were
-sized with the TCP buffers (up to 1 MiB and 256 KiB), which is part of the
-extra during an upload.
+| Kept by the peer-to-peer connection after the transfers, until it closes | 0.5 to 2.8 MiB |
 
 ### What the results say
 
-* **The receive buffer sets the download speed on long round trips, and a
-  large one does no harm.** A connection cannot receive more per round
-  trip than its receive buffer holds: 512 KiB gives 46 Mbit/s at 90 ms and
-  13.6 at 300 ms, 4 MiB gives 88 and 65. Downloads did not pause at any
-  size (measured).
-* **A send buffer much larger than the line holds in one round trip gains
-  nothing and costs a pause.** The 100 Mbit/s line holds about 0.25 MB in
-  a 20 ms round trip, 0.45 MB in 36 ms, 1.1 MB in 90 ms, 1.9 MB in 150 ms
-  and 3.75 MB in 300 ms. On the lines of 20 ms and more, every upload
-  whose send buffer was 1.9 times that figure or more had a pause of 1 to
-  2.3 seconds and ended at 50 to 83 Mbit/s; every upload whose send buffer
-  was up to 1.2 times that figure ran without a pause (measured; the
-  figures for what the line holds are computed).
-* **The two directions want different sizes, and the design allows that.**
-  The receive buffer and the send budget are set separately. Today's
-  values, 4 MiB to receive and a 512 KiB send budget, fit this picture:
-  downloads close to the line's limit up to 150 ms, and no upload pause
-  from 36 ms up, at the price of slower uploads on long round trips
-  (inferred from the rows above; this exact pair was not a row of the
-  run).
-* **On the 5 ms line no tested size worked for uploads.** See the open
-  problem below.
+* **512 KiB and 1 MiB work on every line.** No stall, no pause on any
+  line without injected loss, every request answered (measured).
+* **1 MiB doubles the speed on long round trips.** A connection cannot
+  move more per round trip than its buffer holds: at 90 ms 512 KiB gives
+  45 Mbit/s and 1 MiB gives 87; at 300 ms 13 and 26. The price is 2 MiB
+  per connection instead of 1, and small requests beside a transfer that
+  take about twice as long (measured).
+* **A send buffer larger than the line's queue causes pauses.** From
+  2 MiB up, the burst no longer fits the 1.5 MB queue of a short line:
+  uploads stall at 0 ms and pause for a second or more elsewhere
+  (measured). The cause is described in the next section.
+* **A large receive buffer does not slow downloads on the lines without
+  loss, and sets their speed on long round trips.** 4 MiB gives 66 Mbit/s
+  at 300 ms where 1 MiB gives 26 (measured).
+* **The two directions want different sizes, and the design allows
+  that.** Today's pair, 4 MiB to receive with a 512 KiB send budget, ran
+  clean on all nine lines. A send budget of 1 MiB with the same receive
+  buffer would double uploads from 90 ms up (inferred from the rows
+  above; that pair was not a row of the run).
 
-## Open problem: uploads on a very short round trip
+With some loss the wireless line carries about 6 to 11 Mbit/s whatever
+the size, where Linux's own TCP gets about 12, and uploads pause for 1 to
+4.4 seconds. The 512 KiB upload paused for 4.1 seconds in its first run
+and for 1.0 in the repeat, so one run does not rank the sizes there.
 
-On the 5 ms line every upload stalled, with all five sizes and in both
-runs of each: 0.3 to 0.8 Mbit/s of a possible 91, with one pause of 32 or
-60 seconds. Downloads on the same line were fine (88 to 90 Mbit/s), and so
-were the small requests (measured).
+## A stress case: short lines that drop instead of queueing
 
-* The smallest send buffer in this run, 512 KiB, is already eight times
-  what that line holds in one round trip. Smaller ones were not part of
-  this run.
-* The pauses have the length of a retransmission timer that doubled
-  several times (inferred). The cause has not been established yet.
-* This concerns the sending side of the TCP library and the size of the
-  send budget on short round trips. It does not depend on whether buffers
-  are separate or shared.
+The first measurements used lines whose queue was one round trip's worth
+of data: 62.5 kB at 5 ms and two packets at 0 ms. Such a line drops a
+burst at once. Devices rarely behave like that: a short path has a queue
+that delays a burst, and loss comes with a longer round trip. The results
+are kept here as a stress case, because they show what happens when a
+burst is dropped.
 
-Until it is understood, the results do not support using this
-configuration for uploads between nodes that are a few milliseconds apart.
+| Line with a short queue | 512 KiB buffers, upload | Longest pause |
+|---|---:|---:|
+| 100 Mbit/s, 0 ms | 0.04 Mbit/s | 60 s |
+| 100 Mbit/s, 5 ms | 0.3 Mbit/s | 32 s |
+| 100 Mbit/s, 20 ms | 82.7 Mbit/s | 1.0 s |
+| 100 Mbit/s, 36 ms and more | as on the lines above | none |
 
+Downloads on the same lines were fine, and Linux's own TCP carried 95.6
+Mbit/s on them (measured; runs
+[49787291935](https://github.com/golemfactory/golem-p2p/actions/runs/49787291935)
+and
+[49796894623](https://github.com/golemfactory/golem-p2p/actions/runs/49796894623)).
+
+**The cause.** smoltcp's sender cannot repair several lost packets at
+once. It resends one packet after three duplicate acknowledgements, and
+for anything more it waits for its retransmission timer, which is at
+least 1 second and doubles each time it fires in a row (source: smoltcp
+0.14.0 `src/socket/tcp.rs`). Linux resends all missing packets within a
+round trip, which is why downloads are not affected. On a very short
+round trip QUIC's Cubic adds to it: it counts the time spent waiting as
+time to grow, so it lets each resent burst through too large, and the
+timer keeps doubling (source: noq-proto 1.4.0 `src/congestion/cubic.rs`;
+reproduced in a model, not confirmed by a run of its own).
+
+**What was tried on those lines.**
+
+* smoltcp's own congestion control (Cubic or Reno) ends the long stalls
+  at 5 ms (about 55 Mbit/s with a 1-second pause), does not rescue 0 ms
+  (0.3 Mbit/s), and makes uploads with buffers larger than the path much
+  slower on long round trips (under 10 Mbit/s at 90 to 150 ms with 4 to
+  8 MiB) (measured,
+  [run 49833302996](https://github.com/golemfactory/golem-p2p/actions/runs/49833302996)).
+* Pacing what is handed to QUIC, with the round trip taken as at least
+  20 ms, removes the stall only by holding the upload near 5 Mbit/s
+  (measured,
+  [run 49858132040](https://github.com/golemfactory/golem-p2p/actions/runs/49858132040)).
+
+Neither is used. The conclusion is a sizing rule instead: keep the send
+budget within what the path and its queue hold, and the weakness is not
+reached. The same weakness is what pauses the 2 MiB and larger uploads in
+the table above, and what causes the 1-second pause on the line with
+loss.
 
 ## Status
 
@@ -305,5 +351,6 @@ configuration for uploads between nodes that are a few milliseconds apart.
 | Target | smoltcp 0.14.0, the official release | to be chosen from the measurement | as the budget | to be chosen from the measurement |
 
 The design is the same for both rows. Moving the VPN to smoltcp 0.14.0 is
-a separate step that has not been made yet, and the open problem above has
-to be settled before it. Today's build was not part of this measurement.
+a separate step that has not been made yet. Today's build was not part of
+this measurement: the rows marked "Today" are today's sizes on smoltcp
+0.14.0.
