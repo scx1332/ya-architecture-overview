@@ -52,6 +52,10 @@ The relay clients [bind both virtual ports](https://github.com/golemfactory/ya-r
 
 [docs/network-stack-comparison.md](docs/network-stack-comparison.md) compares the stack shown here (ya-relay with smoltcp 0.8.1) with golem-p2p and smoltcp 0.14 on emulated internet lines: weaknesses of the old combination with their causes, measured figures for parallel VPN connections, and the trade-offs of the new one.
 
+## VPN TCP buffers
+
+[docs/vpn-tcp-buffers.md](docs/vpn-tcp-buffers.md) describes how memory is given to the VPN's TCP connections on the requestor (separate receive and send buffers per connection, one send budget shared per provider, the TCP library unchanged), the reasons for that choice, and a measurement of five buffer sizes on six round trips with the problem it left open.
+
 ## Source snapshots
 
 | Source | Revision | Role |
