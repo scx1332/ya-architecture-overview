@@ -27,6 +27,17 @@ consistent with the runs, but not tested by a run of its own.
 The buffers stay separate. Only the allowance to fill the send buffers is
 shared.
 
+The sizes chosen from the measurements below:
+
+| Part | Size |
+|---|---|
+| Receive buffer | 512 KiB per connection |
+| Send budget | 1 MiB per provider |
+| Send buffer | 1 MiB per connection (the size of the budget) |
+
+A connection reserves 1.5 MiB: 150 MiB for 100 connections, 450 MiB for
+300.
+
 ## The three parts
 
 ### Receive buffer
@@ -172,7 +183,9 @@ paths of the TCP library are untouched.
   is waiting to be sent, not what is reserved.
 * **Received data is not limited across connections.** If the application
   stops reading on many connections at once, each of them can fill its own
-  receive buffer.
+  receive buffer. Many downloads at once also let that much data wait on
+  the way, which shows as pauses (see the measurement with 1 to 16
+  connections).
 * **The budget is per provider, not for the whole requestor.** A hundred
   providers have a hundred budgets.
 * **Sizes are fixed when a connection is created.** A connection cannot be
@@ -291,6 +304,77 @@ the size, where Linux's own TCP gets about 12, and uploads pause for 1 to
 4.4 seconds. The 512 KiB upload paused for 4.1 seconds in its first run
 and for 1.0 in the repeat, so one run does not rank the sizes there.
 
+## Measured: 1 to 16 connections at once
+
+The chosen sizes were then measured with several connections to one
+provider at the same time: N uploads together for 30 seconds, then N
+downloads together, with the small request every second beside them. The
+lines and the rest of the method are those of the measurement above.
+Figures are the connections together, with the longest pause of any
+connection where it was 0.5 seconds or more. Downloads are the bytes over
+the time their delivery took. Raw results:
+[run 49875294885](https://github.com/golemfactory/golem-p2p/actions/runs/49875294885).
+
+### Uploads, Mbit/s
+
+| Connections | 0 ms | 5 ms | 20 ms | 36 ms | 90 ms | 150 ms | 300 ms | Wireless | Wireless, 0.1 % loss |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 89.6 | 89.5 | 89.2 | 88.9 | 83.6 | 50.4 | 23.2 | 18.0 | 7.8 (1.5 s) |
+| 2 | 89.4 | 89.3 | 89.1 | 88.7 | 85.0 | 51.2 | 23.4 | 18.0 | 8.3 (3.7 s) |
+| 4 | 89.4 | 89.3 | 89.0 | 88.6 | 85.9 | 52.2 | 24.4 | 18.0 | 10.0 (1.6 s) |
+| 8 | 89.3 | 88.9 | 88.8 | 88.3 | 86.3 | 52.9 | 25.0 | 17.9 | 12.2 (1.7 s) |
+| 16 | 88.5 | 88.1 | 88.2 | 87.4 | 86.2 | 53.2 | 25.2 | 17.8 | 8.9 (3.5 s) |
+
+### Downloads, Mbit/s
+
+| Connections | 0 ms | 5 ms | 20 ms | 36 ms | 90 ms | 150 ms | 300 ms | Wireless | Wireless, 0.1 % loss |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 89.3 | 89.3 | 89.1 | 88.8 | 45.6 | 27.2 | 13.3 | 17.8 | 9.9 |
+| 2 | 89.3 | 89.3 | 89.1 | 89.0 | 87.7 | 53.8 | 25.5 | 17.8 | 9.1 |
+| 4 | 90.2 | 90.2 | 90.1 | 89.9 | 88.1 | 86.4 | 51.8 | 17.9 (0.9 s) | 11.0 (0.8 s) |
+| 8 | 90.2 | 90.3 | 90.2 | 90.0 | 89.0 | 88.1 | 83.3 | 18.0 (1.9 s) | 11.8 (3.1 s) |
+| 16 | 90.3 (0.7 s) | 90.3 (0.7 s) | 90.2 (0.8 s) | 90.2 (0.8 s) | 89.1 (0.8 s) | 87.5 (0.8 s) | 85.4 (0.9 s) | 18.0 (3.5 s) | 10.7 (5.9 s) |
+
+### What the results say
+
+* **The send budget shares as designed.** The uploads' total is the same
+  with 1 and with 16 connections, the connections' rates are equal (16
+  connections at 0 ms: 5.5 Mbit/s each), and no packet was lost on a line
+  without injected loss (measured).
+* **Downloads keep the line's rate, and connections add their windows.**
+  One connection is limited by its 512 KiB window beyond about 42 ms (46
+  Mbit/s at 90 ms, 13 at 300 ms); two or more together fill the line on
+  longer round trips (measured).
+* **Parallel downloads arrive in turns, because the receive side is not
+  shared.** Every connection advertises its own 512 KiB, the VM fills all
+  of them, and the data waits on the way. Each connection then receives a
+  burst and waits for the others: about N receive buffers at the line's
+  rate, 0.4 seconds for 8 connections and 0.75 for 16 at 100 Mbit/s
+  (measured: the pauses, and the round trip Linux in the VM saw, 0.7
+  seconds with 16 connections on the line without delay). A small
+  request's answer waits in the same queue; all were answered on the 100
+  Mbit/s lines, the slowest in 0.75 seconds on round trips up to 150 ms
+  and in 1.8 seconds at 300 ms.
+* **A slow line makes those turns long.** At 20 Mbit/s the same rule gives
+  1.9 seconds for 8 downloads and 3.5 for 16, and some requests were not
+  answered in time (2 of 67 with 8, 7 of 67 with 16) (measured).
+* **Why 512 KiB to receive and not 1 MiB.** The same measurement with
+  receive buffers of 1 MiB
+  ([run 49868791388](https://github.com/golemfactory/golem-p2p/actions/runs/49868791388))
+  gave the same totals, twice the pauses (0.7 seconds with 8 downloads,
+  1.5 with 16) and requests slower by as much. The price of 512 KiB is a
+  single download at half the rate beyond about 42 ms.
+* **Shares among downloads are uneven.** With 16 downloads a connection
+  got 4 to 11 Mbit/s (measured). Linux in the VM divides the line here,
+  not the requestor.
+* At 300 ms with 8 and 16 uploads, some connections delivered their first
+  byte 2.2 seconds after they were opened, over the tool's 2-second limit;
+  they then ran without a pause (measured).
+
+Memory, measured: an idle connection holds 1.52 MiB; at the peak of a
+transfer 1.5 to 1.7 MiB each with eight or more connections, 24 to 27 MiB
+for 16.
+
 ## A stress case: short lines that drop instead of queueing
 
 The first measurements used lines whose queue was one round trip's worth
@@ -348,7 +432,7 @@ loss.
 | | TCP library | Receive buffer | Send buffer | Send budget |
 |---|---|---|---|---|
 | Today's build (yagna's `golem-p2p` branch) | smoltcp 0.8.1 (`ya-smoltcp` 0.1.0) | 4 MiB | 512 KiB | 512 KiB per provider |
-| Target | smoltcp 0.14.0, the official release | to be chosen from the measurement | as the budget | to be chosen from the measurement |
+| Target | smoltcp 0.14.0, the official release | 512 KiB | 1 MiB (the budget's size) | 1 MiB per provider |
 
 The design is the same for both rows. Moving the VPN to smoltcp 0.14.0 is
 a separate step that has not been made yet. Today's build was not part of
