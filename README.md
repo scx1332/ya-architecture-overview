@@ -54,7 +54,7 @@ The relay clients [bind both virtual ports](https://github.com/golemfactory/ya-r
 
 ## VPN TCP buffers
 
-[docs/vpn-tcp-buffers.md](docs/vpn-tcp-buffers.md) describes how memory is given to the VPN's TCP connections on the requestor (separate receive and send buffers per connection, one send budget shared per provider, the TCP library unchanged), the reasons for that choice, the sizes chosen (512 KiB to receive, a send budget of 1 MiB), measurements of five buffer sizes and of 1 to 16 connections at once on nine emulated lines, and a stress case that shows where the TCP library's loss repair is weak.
+[docs/vpn-tcp-buffers.md](docs/vpn-tcp-buffers.md) describes how memory is given to the VPN's TCP connections on the requestor (separate receive and send buffers per connection, one send budget shared per provider, the TCP library unchanged), the reasons for that choice, the sizes chosen (200 KiB to receive, a send budget of 400 KiB, for control traffic and moderate output), measurements of five buffer sizes and of 1 to 16 connections at once on nine emulated lines, and a stress case that shows where the TCP library's loss repair is weak.
 
 ## Source snapshots
 

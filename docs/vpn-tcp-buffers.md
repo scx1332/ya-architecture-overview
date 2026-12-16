@@ -31,12 +31,21 @@ The sizes chosen from the measurements below:
 
 | Part | Size |
 |---|---|
-| Receive buffer | 512 KiB per connection |
-| Send budget | 1 MiB per provider |
-| Send buffer | 1 MiB per connection (the size of the budget) |
+| Receive buffer | 200 KiB per connection |
+| Send budget | 400 KiB per provider |
+| Send buffer | 400 KiB per connection (the size of the budget) |
 
-A connection reserves 1.5 MiB: 150 MiB for 100 connections, 450 MiB for
-300.
+A connection reserves 600 KiB: about 59 MiB for 100 connections, 176 MiB
+for 300.
+
+The sizes fit what these connections are for: control traffic and
+moderate streams of output, not heavy downloads. Small buffers keep many
+connections to one provider responsive and cost little memory. Their
+price is the speed of a single connection on a longer round trip, because
+a connection moves at most one buffer per round trip: one download fills
+a 100 Mbit/s line up to about 18 ms and runs at 45 Mbit/s at 36 ms, and
+the uploads to a provider together fill it up to about 36 ms and run at
+34 Mbit/s at 90 ms (measured, below).
 
 ## The three parts
 
@@ -160,6 +169,8 @@ per connection for both) stay small against that:
 | 2 MiB | 4 MiB | 400 MiB | 1.2 GiB |
 | 4 MiB | 8 MiB | 800 MiB | 2.3 GiB |
 | 8 MiB | 16 MiB | 1.6 GiB | 4.7 GiB |
+
+The sizes chosen are below this range, at 0.6 MiB per connection.
 
 These are the buffers alone, computed from their sizes. Measured, an idle
 connection holds its two buffers plus 23 to 30 KiB. The peer-to-peer
@@ -304,15 +315,107 @@ the size, where Linux's own TCP gets about 12, and uploads pause for 1 to
 4.4 seconds. The 512 KiB upload paused for 4.1 seconds in its first run
 and for 1.0 in the repeat, so one run does not rank the sizes there.
 
-## Measured: 1 to 16 connections at once
+## Measured: the chosen sizes with 1 to 16 connections
 
-The chosen sizes were then measured with several connections to one
-provider at the same time: N uploads together for 30 seconds, then N
-downloads together, with the small request every second beside them. The
-lines and the rest of the method are those of the measurement above.
-Figures are the connections together, with the longest pause of any
-connection where it was 0.5 seconds or more. Downloads are the bytes over
-the time their delivery took. Raw results:
+The chosen sizes, 200 KiB to receive and a send budget of 400 KiB, were
+measured with several connections to one provider at the same time: N
+uploads together for 30 seconds, then N downloads together, with the
+small request every second beside them. The lines and the rest of the
+method are those of the measurement above. Figures are the connections
+together, with the longest pause of any connection where it was 0.5
+seconds or more. Downloads are the bytes over the time their delivery
+took. Raw results:
+[run 49884704781](https://github.com/golemfactory/golem-p2p/actions/runs/49884704781).
+
+### Uploads, Mbit/s
+
+| Connections | 0 ms | 5 ms | 20 ms | 36 ms | 90 ms | 150 ms | 300 ms | Wireless | Wireless, 0.1 % loss |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 89.4 | 89.3 | 88.9 | 87.0 | 34.2 | 19.9 | 9.2 | 17.8 | 9.0 (1.0 s) |
+| 2 | 89.3 | 89.2 | 88.9 | 87.2 | 34.9 | 20.2 | 9.3 | 17.8 | 8.7 (1.0 s) |
+| 4 | 89.0 | 88.9 | 88.5 | 87.5 | 35.2 | 20.5 | 9.7 | 17.7 | 10.5 (1.1 s) |
+| 8 | 88.8 | 88.6 | 88.2 | 87.2 | 35.4 | 20.8 | 9.9 | 17.6 | 10.4 (1.3 s) |
+| 16 | 87.5 | 87.2 | 86.9 | 86.4 | 35.5 | 21.0 | 10.1 | 17.3 | 8.5 (2.3 s) |
+
+### Downloads, Mbit/s
+
+| Connections | 0 ms | 5 ms | 20 ms | 36 ms | 90 ms | 150 ms | 300 ms | Wireless | Wireless, 0.1 % loss |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 89.3 | 89.3 | 78.8 | 44.6 | 17.9 | 10.7 | 5.3 | 17.8 | 9.3 |
+| 2 | 89.3 | 89.3 | 89.1 | 88.3 | 35.5 | 21.3 | 10.5 | 17.8 | 8.8 |
+| 4 | 89.3 | 89.3 | 89.2 | 88.9 | 70.6 | 42.3 | 20.9 | 17.8 | 9.9 (0.6 s) |
+| 8 | 90.2 | 90.2 | 90.1 | 89.0 | 87.8 | 83.6 | 41.3 | 18.0 (0.7 s) | 11.5 (1.6 s) |
+| 16 | 90.3 | 90.3 | 90.1 | 90.0 | 89.0 | 87.2 | 80.8 (0.5 s) | 18.0 (1.5 s) | 10.7 (3.2 s) |
+
+### What the results say
+
+* **Nothing stalled.** On the lines without loss no upload paused for
+  0.5 seconds, and on the 100 Mbit/s lines up to 150 ms no download
+  paused longer than 0.22 seconds with 8 connections or 0.34 with 16
+  (measured).
+* **The uploads' total is set by the budget, not by the number of
+  connections.** It is the line's rate up to 36 ms, then about 35, 20 and
+  10 Mbit/s at 90, 150 and 300 ms. The connections' rates are equal (16
+  connections at 0 ms: 5.5 Mbit/s each), and no packet was lost on a line
+  without injected loss (measured).
+* **One download is limited by its window from about 18 ms**: 79 Mbit/s
+  at 20 ms, 45 at 36 ms, 18 at 90 ms, 5 at 300 ms. Connections add their
+  windows: two fill the line up to 36 ms, eight up to 90 ms, sixteen up
+  to 150 ms (measured).
+* **Parallel downloads arrive in turns, and here the turns are short.**
+  The receive side is not shared: every connection advertises its own
+  200 KiB, the VM fills all of them, and the data waits on the way. Each
+  connection then receives a burst and waits for the others, about N
+  receive buffers at the line's rate: 0.14 seconds for 8 connections and
+  0.29 for 16 at 100 Mbit/s (measured pauses: 0.13 to 0.22 and 0.29 to
+  0.34 seconds). With 16 downloads a connection got 4.7 to 7.2 Mbit/s.
+* **Small requests stay quick.** Every request was answered on every
+  100 Mbit/s line. Beside the transfers the median was 19 to 38 ms on
+  round trips up to 36 ms. The slowest with 16 connections took 0.29
+  seconds on round trips up to 36 ms, 0.92 at 90 ms and 1.3 at 300 ms
+  (measured).
+* **A slow line makes the turns longer.** At 20 Mbit/s the same rule
+  gives 0.7 seconds for 8 downloads and 1.5 for 16; with 16, 3 of 67
+  requests were not answered in time (measured).
+* **Loss is the weak spot at every size.** On the wireless line with
+  0.1 % loss uploads paused for 1.0 to 2.3 seconds (the weakness
+  described in the stress case below). With 16 connections there the
+  downloads paused for about 3 seconds and 11 to 13 of 67 requests were
+  not answered in time (two runs: 2.8 and 3.2 seconds, 13 and 11
+  requests); with 8 connections, 2 of 67 (measured).
+* At 300 ms with 8 uploads, a connection delivered its first byte 2.1
+  seconds after it was opened, over the tool's 2-second limit, in the
+  first run and in the repeat; it then ran without a pause (measured).
+
+Memory, measured: an idle connection holds 623 KiB; at the peak of a
+transfer 0.6 to 0.7 MiB each with eight or more connections, about 10 MiB
+for 16. The peer-to-peer connection kept 0.6 to 0.7 MiB after the
+transfers of one TCP connection and 4.0 to 4.5 MiB after those of 16,
+until it closes.
+
+### Against larger sizes
+
+Two larger pairs were measured the same way (the next section). Receive
+buffer and send budget, in Mbit/s unless a time is given:
+
+| | 1 MiB and 1 MiB | 512 KiB and 1 MiB | 200 KiB and 400 KiB |
+|---|---:|---:|---:|
+| Reserved per connection | 2 MiB | 1.5 MiB | 0.6 MiB |
+| One download at 36 ms | 88.8 | 88.8 | 44.6 |
+| One download at 90 ms | 87.3 | 45.6 | 17.9 |
+| One upload at 90 ms | 83.4 | 83.6 | 34.2 |
+| Longest download pause, 16 connections, 100 Mbit/s up to 150 ms | 1.5 s | 0.8 s | 0.34 s |
+| Slowest request, 16 connections, round trips up to 36 ms | 1.5 s | 0.75 s | 0.29 s |
+| Longest download pause, 16 connections, wireless without loss | 3.6 s | 3.5 s | 1.5 s |
+
+The smaller pair pauses less, answers requests sooner and reserves less
+memory; the larger pairs carry more on one connection over a long round
+trip. For control traffic and moderate output the first matters more.
+
+## Measured: larger sizes with 1 to 16 connections
+
+Before the choice, a larger pair was measured the same way: 512 KiB to
+receive with a send budget of 1 MiB. Raw results:
 [run 49875294885](https://github.com/golemfactory/golem-p2p/actions/runs/49875294885).
 
 ### Uploads, Mbit/s
@@ -358,7 +461,7 @@ the time their delivery took. Raw results:
 * **A slow line makes those turns long.** At 20 Mbit/s the same rule gives
   1.9 seconds for 8 downloads and 3.5 for 16, and some requests were not
   answered in time (2 of 67 with 8, 7 of 67 with 16) (measured).
-* **Why 512 KiB to receive and not 1 MiB.** The same measurement with
+* **1 MiB to receive doubles the pauses.** The same measurement with
   receive buffers of 1 MiB
   ([run 49868791388](https://github.com/golemfactory/golem-p2p/actions/runs/49868791388))
   gave the same totals, twice the pauses (0.7 seconds with 8 downloads,
@@ -432,7 +535,7 @@ loss.
 | | TCP library | Receive buffer | Send buffer | Send budget |
 |---|---|---|---|---|
 | Today's build (yagna's `golem-p2p` branch) | smoltcp 0.8.1 (`ya-smoltcp` 0.1.0) | 4 MiB | 512 KiB | 512 KiB per provider |
-| Target | smoltcp 0.14.0, the official release | 512 KiB | 1 MiB (the budget's size) | 1 MiB per provider |
+| Target | smoltcp 0.14.0, the official release | 200 KiB | 400 KiB (the budget's size) | 400 KiB per provider |
 
 The design is the same for both rows. Moving the VPN to smoltcp 0.14.0 is
 a separate step that has not been made yet. Today's build was not part of
