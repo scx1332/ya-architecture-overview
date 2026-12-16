@@ -48,6 +48,10 @@ The relay clients [bind both virtual ports](https://github.com/golemfactory/ya-r
 
 **Workload data.** The [TCP WebSocket](https://github.com/golemfactory/yagna/blob/888d6c71f8f78f71cf91103bc93206f06a7e7ea1/core/vpn/src/requestor.rs#L206-L233) connects app bytes to a userspace TCP socket. Ethernet frames carry that inner TCP flow over the VPN. The [exe-unit VPN actor](https://github.com/golemfactory/yagna/blob/888d6c71f8f78f71cf91103bc93206f06a7e7ea1/exe-unit/src/network/vpn.rs#L117-L158) hands frames to a second, host-local [UDP socket](https://github.com/golemfactory/ya-runtime-vm/blob/583af00e3117834d28a52d6973b9eb12c172beaa/crates/runtime/src/openvmm_adapter.rs#L414-L432) connected to the [virtio-net backend](https://github.com/golemfactory/ya-runtime-vm/blob/583af00e3117834d28a52d6973b9eb12c172beaa/crates/runtime/src/openvmm_adapter.rs#L121-L142). The [return bridge](https://github.com/golemfactory/yagna/blob/888d6c71f8f78f71cf91103bc93206f06a7e7ea1/exe-unit/src/network/vpn.rs#L161-L239) selects a peer using IPv4 or ARP information. The guest and the requestor’s VPN stack supply TCP reliability inside this path.
 
+## Old and new network stack
+
+[docs/network-stack-comparison.md](docs/network-stack-comparison.md) compares the stack shown here (ya-relay with smoltcp 0.8.1) with golem-p2p and smoltcp 0.14 on emulated internet lines: weaknesses of the old combination with their causes, measured figures for parallel VPN connections, and the trade-offs of the new one.
+
 ## Source snapshots
 
 | Source | Revision | Role |
